@@ -9,8 +9,6 @@ import com.bcsystems.siga.repository.*;
 import com.bcsystems.siga.service.AuditoriaService;
 import com.bcsystems.siga.service.RecepcionService;
 import com.bcsystems.siga.service.FinanzasService;
-import com.bcsystems.siga.domain.en.CajaEstado;
-import com.bcsystems.siga.domain.en.TipoMovimientoCaja;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -34,10 +32,6 @@ public class RecepcionServiceImpl implements RecepcionService {
     private final MovimientoStockRepository movimientoStockRepository;
     private final AuditoriaService auditoriaService;
     private final FinanzasService finanzasService;
-    private final CajaRepository cajaRepository;
-    private final MovimientoCajaRepository movimientoCajaRepository;
-    private final TipoPagoRepository tipoPagoRepository;
-    private final FondoCajaInicialRepository fondoCajaInicialRepository;
 
     @Override
     public List<RecepcionResponse> listar(String search, Integer idSucursal) {
@@ -49,7 +43,6 @@ public class RecepcionServiceImpl implements RecepcionService {
     @Override
     public List<RecepcionResponse> listarTodos() {
         return recepcionRepository.findAll().stream()
-                .filter(r -> !"ESPERA".equals(r.getEstado()))
                 .sorted(Comparator.comparing(Recepcion::getFechaRecepcion).reversed())
                 .map(r -> toResponse(r, recepcionDetalleRepository.findByRecepcionIdRecepcion(r.getIdRecepcion())))
                 .toList();
@@ -64,19 +57,8 @@ public class RecepcionServiceImpl implements RecepcionService {
     @Override
     @Transactional
     public RecepcionResponse crear(RecepcionRequest request) {
-        if (request.idTipoPago() == null) throw new InvalidEntryException("El método de pago es obligatorio para finalizar la compra");
         Sucursal sucursal = sucursalRepository.findById(request.idSucursal())
                 .orElseThrow(() -> new NotFoundException("Sucursal no encontrada"));
-        Caja caja = request.idCaja() != null ? cajaRepository.findById(request.idCaja())
-                .orElseThrow(() -> new NotFoundException("Caja no encontrada")) : null;
-        if (caja != null) {
-            if (caja.getEstado() != CajaEstado.ABIERTA) {
-                throw new InvalidEntryException("La caja debe estar abierta para registrar compras");
-            }
-            if (!caja.getSucursal().getIdSucursal().equals(sucursal.getIdSucursal())) {
-                throw new InvalidEntryException("La caja no pertenece a la sucursal seleccionada");
-            }
-        }
         Proveedor proveedor = request.idProveedor() != null
                 ? proveedorRepository.findById(request.idProveedor()).orElse(null) : null;
         Persona persona = obtenerPersonaActual();
@@ -91,9 +73,6 @@ public class RecepcionServiceImpl implements RecepcionService {
                 .proveedor(proveedor)
                 .sucursal(sucursal)
                 .usuario(persona)
-                .caja(caja)
-                .tipoPago(tipoPagoRepository.findById(request.idTipoPago()).orElseThrow(() -> new NotFoundException("Tipo de pago no encontrado")))
-                .estado("COMPLETADA")
                 .totalMetros(cero)
                 .nota(request.nota())
                 .detalles(new ArrayList<>())
@@ -103,25 +82,11 @@ public class RecepcionServiceImpl implements RecepcionService {
         double totalCompra = 0.0;
         String usuarioNombre = persona.getNombre() + (persona.getApellido() != null ? " " + persona.getApellido() : "");
 
-        Map<Integer, java.math.BigDecimal> variacionPorProducto = new HashMap<>();
         for (RecepcionDetalleRequest dr : request.detalles()) {
             Producto producto = productoRepository.findById(dr.idProducto())
                     .orElseThrow(() -> new NotFoundException("Producto no encontrado con id: " + dr.idProducto()));
-            variacionPorProducto.merge(producto.getIdProducto(), dr.metros(), java.math.BigDecimal::add);
-        }
-        for (Map.Entry<Integer, java.math.BigDecimal> entry : variacionPorProducto.entrySet()) {
-            Producto producto = productoRepository.findById(entry.getKey()).orElseThrow();
-            java.math.BigDecimal stock = producto.getStockActual() != null ? producto.getStockActual() : cero;
-            if (stock.add(entry.getValue()).compareTo(cero) < 0) {
-                throw new InvalidEntryException("La cantidad neta del material " + producto.getNombre() + " no puede dejar el stock negativo");
-            }
-        }
-
-        for (RecepcionDetalleRequest dr : request.detalles()) {
-            Producto producto = productoRepository.findById(dr.idProducto())
-                    .orElseThrow(() -> new NotFoundException("Producto no encontrado con id: " + dr.idProducto()));
-            if (dr.metros() == null || dr.metros().compareTo(cero) == 0) {
-                throw new InvalidEntryException("La cantidad no puede ser cero para: " + producto.getNombre());
+            if (dr.metros() == null || dr.metros().compareTo(cero) <= 0) {
+                throw new InvalidEntryException("Los metros deben ser mayores a cero para: " + producto.getNombre());
             }
             if (dr.precioCompra() == null || dr.precioCompra() < 0) {
                 throw new InvalidEntryException("El precio de compra no puede ser negativo para: " + producto.getNombre());
@@ -180,35 +145,10 @@ public class RecepcionServiceImpl implements RecepcionService {
             movimientoStockRepository.save(ms);
         }
 
-        if (totalMetros.compareTo(cero) < 0) {
-            throw new InvalidEntryException("La cantidad neta de la compra no puede ser negativa");
-        }
-        if (totalCompra < 0) {
-            throw new InvalidEntryException("El importe neto de la compra no puede ser negativo");
-        }
-
         recepcion.setTotalMetros(totalMetros);
         recepcion = recepcionRepository.save(recepcion);
         finanzasService.registrarCompra(recepcion.getIdRecepcion(), totalCompra, request.idTipoPago(),
                 request.idSucursal(), recepcion.getFolio());
-
-        if (caja != null) {
-            TipoPago tipoPago = tipoPagoRepository.findById(request.idTipoPago())
-                    .orElseThrow(() -> new NotFoundException("Tipo de pago no encontrado"));
-            actualizarFondoPorPago(caja, tipoPago, -totalCompra);
-            if (tipoPago.getCuentaFinanciera() != null
-                    && "EFECTIVO".equalsIgnoreCase(tipoPago.getCuentaFinanciera().getTipo())) {
-                if (caja.getSaldoActual() < totalCompra) {
-                    throw new InvalidEntryException("Saldo insuficiente en caja para registrar la compra");
-                }
-                movimientoCajaRepository.save(MovimientoCaja.builder()
-                        .caja(caja).tipo(TipoMovimientoCaja.EGRESO).monto(totalCompra)
-                        .motivo("Compra " + recepcion.getFolio()).usuario(persona)
-                        .fecha(LocalDateTime.now()).build());
-                caja.setSaldoActual(caja.getSaldoActual() - totalCompra);
-                cajaRepository.save(caja);
-            }
-        }
 
         auditoriaService.registrar("Recepcion", recepcion.getIdRecepcion(),
                 "CREACION", persona.getUsuario(),
@@ -219,131 +159,10 @@ public class RecepcionServiceImpl implements RecepcionService {
 
     @Override
     @Transactional
-    public RecepcionResponse guardarEnEspera(RecepcionRequest request) {
-        Sucursal sucursal = sucursalRepository.findById(request.idSucursal())
-                .orElseThrow(() -> new NotFoundException("Sucursal no encontrada"));
-        Caja caja = validarCaja(request.idCaja(), sucursal);
-        Persona persona = obtenerPersonaActual();
-        Proveedor proveedor = request.idProveedor() != null ? proveedorRepository.findById(request.idProveedor()).orElse(null) : null;
-        TipoPago tipoPago = request.idTipoPago() != null ? tipoPagoRepository.findById(request.idTipoPago()).orElseThrow(() -> new NotFoundException("Tipo de pago no encontrado")) : null;
-        Recepcion espera = Recepcion.builder().folio(generarFolio()).proveedor(proveedor).sucursal(sucursal)
-                .usuario(persona).caja(caja).tipoPago(tipoPago).estado("ESPERA")
-                .totalMetros(request.detalles().stream().map(RecepcionDetalleRequest::metros)
-                        .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add))
-                .nota(request.nota()).detalles(new ArrayList<>()).build();
-        if (espera.getTotalMetros().compareTo(java.math.BigDecimal.ZERO) < 0)
-            throw new InvalidEntryException("La cantidad neta no puede ser negativa");
-        for (RecepcionDetalleRequest dr : request.detalles()) {
-            Producto producto = productoRepository.findById(dr.idProducto()).orElseThrow(() -> new NotFoundException("Producto no encontrado"));
-            if (dr.metros() == null || dr.metros().compareTo(java.math.BigDecimal.ZERO) == 0 || dr.precioCompra() == null || dr.precioCompra() < 0)
-                throw new InvalidEntryException("Los conceptos deben tener cantidad distinta de cero y precio válido");
-            espera.getDetalles().add(RecepcionDetalle.builder().recepcion(espera).producto(producto).metros(dr.metros())
-                    .precioCompra(dr.precioCompra()).subtotal(dr.metros().multiply(java.math.BigDecimal.valueOf(dr.precioCompra())).doubleValue()).build());
-        }
-        return toResponse(recepcionRepository.save(espera), espera.getDetalles());
-    }
-
-    @Override
-    @Transactional
-    public RecepcionResponse actualizarEspera(Integer id, RecepcionRequest request) {
-        Recepcion espera = buscarOExcepcion(id);
-        if (!"ESPERA".equals(espera.getEstado())) throw new InvalidEntryException("La compra no está en espera");
-        recepcionDetalleRepository.deleteAll(recepcionDetalleRepository.findByRecepcionIdRecepcion(id));
-        espera.setNota(request.nota());
-        if (request.idProveedor() != null) espera.setProveedor(proveedorRepository.findById(request.idProveedor()).orElse(null));
-        if (request.idTipoPago() != null) espera.setTipoPago(tipoPagoRepository.findById(request.idTipoPago()).orElseThrow(() -> new NotFoundException("Tipo de pago no encontrado")));
-        espera.setTotalMetros(request.detalles().stream().map(RecepcionDetalleRequest::metros).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add));
-        if (espera.getTotalMetros().compareTo(java.math.BigDecimal.ZERO) < 0)
-            throw new InvalidEntryException("La cantidad neta no puede ser negativa");
-        espera.getDetalles().clear();
-        for (RecepcionDetalleRequest dr : request.detalles()) {
-            Producto producto = productoRepository.findById(dr.idProducto()).orElseThrow(() -> new NotFoundException("Producto no encontrado"));
-            espera.getDetalles().add(RecepcionDetalle.builder().recepcion(espera).producto(producto).metros(dr.metros())
-                    .precioCompra(dr.precioCompra()).subtotal(dr.metros().multiply(java.math.BigDecimal.valueOf(dr.precioCompra())).doubleValue()).build());
-        }
-        return toResponse(recepcionRepository.save(espera), espera.getDetalles());
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public RecepcionResponse reanudarEspera(Integer id) {
-        Recepcion espera = buscarOExcepcion(id);
-        if (!"ESPERA".equals(espera.getEstado())) throw new InvalidEntryException("La compra no está en espera");
-        return toResponse(espera, recepcionDetalleRepository.findByRecepcionIdRecepcion(id));
-    }
-
-    @Override
-    @Transactional
-    public RecepcionResponse finalizarEspera(Integer id) {
-        Recepcion espera = buscarOExcepcion(id);
-        if (!"ESPERA".equals(espera.getEstado())) throw new InvalidEntryException("La compra no está en espera");
-        if (espera.getTipoPago() == null) throw new InvalidEntryException("Selecciona el método de pago antes de finalizar la compra");
-        RecepcionRequest request = new RecepcionRequest(espera.getSucursal().getIdSucursal(), espera.getCaja().getIdCaja(),
-                espera.getProveedor() != null ? espera.getProveedor().getIdProveedor() : null, espera.getTipoPago().getIdTipoPago(), espera.getNota(),
-                recepcionDetalleRepository.findByRecepcionIdRecepcion(id).stream().map(d -> new RecepcionDetalleRequest(d.getProducto().getIdProducto(), d.getMetros(), d.getPrecioCompra())).toList());
-        RecepcionResponse result = crear(request);
-        recepcionDetalleRepository.deleteAll(recepcionDetalleRepository.findByRecepcionIdRecepcion(id));
-        recepcionRepository.delete(espera);
-        return result;
-    }
-
-    @Override
-    @Transactional
-    public void cancelarEspera(Integer id) {
-        Recepcion espera = buscarOExcepcion(id);
-        if (!"ESPERA".equals(espera.getEstado())) throw new InvalidEntryException("La compra no está en espera");
-        recepcionRepository.delete(espera);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<RecepcionResponse> listarEsperasPorCaja(Integer idCaja) {
-        return recepcionRepository.findAll().stream().filter(r -> "ESPERA".equals(r.getEstado()) && r.getCaja() != null && r.getCaja().getIdCaja().equals(idCaja))
-                .sorted(Comparator.comparing(Recepcion::getFechaRecepcion).reversed())
-                .map(r -> toResponse(r, recepcionDetalleRepository.findByRecepcionIdRecepcion(r.getIdRecepcion()))).toList();
-    }
-
-    private Caja validarCaja(Integer idCaja, Sucursal sucursal) {
-        if (idCaja == null) throw new InvalidEntryException("La compra debe estar asociada a una caja");
-        Caja caja = cajaRepository.findById(idCaja).orElseThrow(() -> new NotFoundException("Caja no encontrada"));
-        if (caja.getEstado() != CajaEstado.ABIERTA || !caja.getSucursal().getIdSucursal().equals(sucursal.getIdSucursal()))
-            throw new InvalidEntryException("La caja seleccionada no está abierta o no pertenece a la sucursal");
-        return caja;
-    }
-
-    private void actualizarFondoPorPago(Caja caja, TipoPago tipoPago, double variacion) {
-        fondoCajaInicialRepository.findFirstByCajaIdCajaAndTipoPagoIdTipoPagoOrderByFechaAperturaDesc(
-                        caja.getIdCaja(), tipoPago.getIdTipoPago()).ifPresent(fondo -> {
-                    double saldo = fondo.getSaldoActual() != null ? fondo.getSaldoActual() : fondo.getMonto();
-                    if (variacion < 0 && saldo + variacion < -0.001)
-                        throw new InvalidEntryException("Saldo insuficiente en " + tipoPago.getNombre());
-                    fondo.setSaldoActual(saldo + variacion);
-                    fondoCajaInicialRepository.save(fondo);
-                });
-    }
-
-    @Override
-    @Transactional
     public void eliminar(Integer id) {
         Recepcion recepcion = buscarOExcepcion(id);
         Sucursal sucursal = recepcion.getSucursal();
         List<RecepcionDetalle> detalles = recepcionDetalleRepository.findByRecepcionIdRecepcion(id);
-
-        finanzasService.eliminarCompra(id);
-        if (recepcion.getCaja() != null && recepcion.getTipoPago() != null) {
-            double montoCompra = detalles.stream().mapToDouble(d -> d.getSubtotal() != null ? d.getSubtotal() : 0.0).sum();
-            actualizarFondoPorPago(recepcion.getCaja(), recepcion.getTipoPago(), montoCompra);
-        }
-        if (recepcion.getCaja() != null) {
-            String motivo = "Compra " + recepcion.getFolio();
-            movimientoCajaRepository.findByCajaIdCajaAndMotivo(recepcion.getCaja().getIdCaja(), motivo)
-                    .stream().filter(m -> m.getTipo() == TipoMovimientoCaja.EGRESO).forEach(m -> {
-                        double saldo = recepcion.getCaja().getSaldoActual() != null ? recepcion.getCaja().getSaldoActual() : 0.0;
-                        recepcion.getCaja().setSaldoActual(saldo + m.getMonto());
-                        movimientoCajaRepository.delete(m);
-                    });
-            cajaRepository.save(recepcion.getCaja());
-        }
 
         for (RecepcionDetalle d : detalles) {
             Producto p = d.getProducto();
@@ -427,14 +246,9 @@ public class RecepcionServiceImpl implements RecepcionService {
                 r.getProveedor() != null ? r.getProveedor().getNombre() : null,
                 r.getProveedor() != null ? r.getProveedor().getRfc() : null,
                 r.getSucursal().getIdSucursal(), r.getSucursal().getNombre(),
-                r.getCaja() != null ? r.getCaja().getIdCaja() : null,
-                r.getCaja() != null ? r.getCaja().getNombre() : null,
                 r.getUsuario() != null ? r.getUsuario().getIdPersona() : null,
                 r.getUsuario() != null ? r.getUsuario().getUsuario() : null,
                 r.getTotalMetros(),
-                 r.getNota(), r.getFechaRecepcion(), detalleResponses,
-                 r.getTipoPago() != null ? r.getTipoPago().getIdTipoPago() : null,
-                 r.getTipoPago() != null ? r.getTipoPago().getNombre() : null,
-                 r.getEstado() != null ? r.getEstado() : "COMPLETADA");
+                r.getNota(), r.getFechaRecepcion(), detalleResponses);
     }
 }

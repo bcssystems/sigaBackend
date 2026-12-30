@@ -1,1 +1,0 @@
-package com.bcsystems.siga.dto; import java.math.BigDecimal; public record UnidadMantenimientoResponse(Integer idUnidad,String nombre,String tipo,String marca,String modelo,String placas,String numeroEconomico,BigDecimal kilometraje,BigDecimal horometro,String estado,Boolean activo,String observaciones){}

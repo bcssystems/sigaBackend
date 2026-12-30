@@ -18,6 +18,5 @@ public interface FinanzasService {
                                                    LocalDateTime inicio, LocalDateTime fin, Pageable pageable);
     void registrarCorte(CorteCaja corte);
     void registrarCompra(Integer idRecepcion, Double monto, Integer idTipoPago, Integer idSucursal, String folio);
-    void eliminarCompra(Integer idRecepcion);
     void registrarCancelacionVenta(Integer idVenta, Integer idSucursal);
 }

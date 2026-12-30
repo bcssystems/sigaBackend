@@ -7,8 +7,5 @@ public record CategoriaResponse(
         String nombre,
         String descripcion,
         Boolean activo,
-        LocalDateTime fechaCreacion,
-        Double precioCompra,
-        Double precioVenta,
-        Double precioEmbarque
+        LocalDateTime fechaCreacion
 ) {}

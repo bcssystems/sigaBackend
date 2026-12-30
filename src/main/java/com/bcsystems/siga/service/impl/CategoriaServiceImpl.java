@@ -50,16 +50,12 @@ public class CategoriaServiceImpl implements CategoriaService {
         if (request.nombre() == null || request.nombre().isBlank()) {
             throw new InvalidEntryException("El nombre es obligatorio");
         }
-        validarPrecios(request.precioCompra(), request.precioVenta(), request.precioEmbarque());
         if (categoriaRepository.existsByNombreIgnoreCase(request.nombre().trim())) {
             throw new InvalidEntryException("Ya existe una categor\u00eda con ese nombre");
         }
         Categoria cat = Categoria.builder()
                 .nombre(request.nombre().trim())
                 .descripcion(request.descripcion() != null ? request.descripcion().trim() : null)
-                .precioCompra(request.precioCompra())
-                .precioVenta(request.precioVenta())
-                .precioEmbarque(request.precioEmbarque())
                 .activo(request.activo() != null ? request.activo() : true)
                 .build();
         cat = categoriaRepository.save(cat);
@@ -78,13 +74,9 @@ public class CategoriaServiceImpl implements CategoriaService {
             }
             cat.setNombre(request.nombre().trim());
         }
-        validarPrecios(request.precioCompra(), request.precioVenta(), request.precioEmbarque());
         if (request.descripcion() != null) {
             cat.setDescripcion(request.descripcion().trim());
         }
-        if (request.precioCompra() != null) cat.setPrecioCompra(request.precioCompra());
-        if (request.precioVenta() != null) cat.setPrecioVenta(request.precioVenta());
-        if (request.precioEmbarque() != null) cat.setPrecioEmbarque(request.precioEmbarque());
         if (request.activo() != null) {
             cat.setActivo(request.activo());
         }
@@ -104,21 +96,6 @@ public class CategoriaServiceImpl implements CategoriaService {
     private CategoriaResponse toResponse(Categoria c) {
         return new CategoriaResponse(
                 c.getIdCategoria(), c.getNombre(), c.getDescripcion(),
-                c.getActivo(), c.getFechaCreacion(), c.getPrecioCompra(), c.getPrecioVenta(), c.getPrecioEmbarque());
-    }
-
-    private void validarPrecios(Double precioCompra, Double precioVenta, Double precioEmbarque) {
-        if (precioCompra != null && precioCompra < 0) {
-            throw new InvalidEntryException("El precio de compra no puede ser negativo");
-        }
-        if (precioVenta != null && precioVenta < 0) {
-            throw new InvalidEntryException("El precio de venta no puede ser negativo");
-        }
-        if (precioEmbarque != null && precioEmbarque < 0) {
-            throw new InvalidEntryException("El precio de embarque no puede ser negativo");
-        }
-        if (precioCompra != null && precioEmbarque != null && precioCompra > precioEmbarque) {
-            throw new InvalidEntryException("El precio de compra no puede ser mayor que el precio de embarque");
-        }
+                c.getActivo(), c.getFechaCreacion());
     }
 }

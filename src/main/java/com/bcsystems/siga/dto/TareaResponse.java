@@ -1,1 +1,0 @@
-package com.bcsystems.siga.dto; import com.bcsystems.siga.domain.en.EstadoTarea; import java.time.LocalDate; public record TareaResponse(Integer idTarea,String titulo,String descripcion,LocalDate fechaInicio,LocalDate fechaLimite,Integer idAsignado,String asignado,String prioridad,EstadoTarea estado,String notas){}

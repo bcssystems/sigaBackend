@@ -1,1 +1,0 @@
-package com.bcsystems.siga.service; import com.bcsystems.siga.dto.*; import java.util.List; public interface TareaService{List<TareaResponse> listar();TareaResponse obtener(Integer id);TareaResponse crear(TareaRequest r);TareaResponse actualizar(Integer id,TareaRequest r);void eliminar(Integer id);}

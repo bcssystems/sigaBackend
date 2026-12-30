@@ -27,15 +27,6 @@ public class Categoria {
     @Column(length = 300)
     private String descripcion;
 
-    @Column(name = "precio_compra")
-    private Double precioCompra;
-
-    @Column(name = "precio_venta")
-    private Double precioVenta;
-
-    @Column(name = "precio_embarque")
-    private Double precioEmbarque;
-
     @Builder.Default
     @Column(nullable = false)
     private Boolean activo = true;

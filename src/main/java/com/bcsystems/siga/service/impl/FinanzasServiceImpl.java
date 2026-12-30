@@ -125,18 +125,6 @@ public class FinanzasServiceImpl implements FinanzasService {
 
     @Override
     @Transactional
-    public void eliminarCompra(Integer idRecepcion) {
-        movimientoRepository.findFirstByOrigenAndIdOrigenOrderByIdMovimientoAsc("COMPRA", idRecepcion)
-                .ifPresent(m -> {
-                    CuentaFinanciera cuenta = m.getCuenta();
-                    cuenta.setSaldo(safe(cuenta.getSaldo()) + ("EGRESO".equals(m.getTipo()) ? m.getMonto() : -m.getMonto()));
-                    movimientoRepository.delete(m);
-                    cuentaRepository.save(cuenta);
-                });
-    }
-
-    @Override
-    @Transactional
     public void registrarCancelacionVenta(Integer idVenta, Integer idSucursal) {
         ventaPagoRepository.findByVentaIdVenta(idVenta).forEach(p -> {
             String origen = "CANCELACION_VENTA_PAGO";

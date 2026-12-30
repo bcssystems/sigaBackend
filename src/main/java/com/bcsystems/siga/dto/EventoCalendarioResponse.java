@@ -1,1 +1,0 @@
-package com.bcsystems.siga.dto; import com.bcsystems.siga.domain.en.TipoEventoCalendario; import java.time.LocalDateTime; public record EventoCalendarioResponse(Integer idEvento,String titulo,TipoEventoCalendario tipo,LocalDateTime fechaInicio,LocalDateTime fechaFin,Integer idResponsable,String responsable,String estado,String entidad,Integer entidadId,String comentarios){}

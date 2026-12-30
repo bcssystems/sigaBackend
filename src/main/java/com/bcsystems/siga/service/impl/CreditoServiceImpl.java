@@ -31,7 +31,6 @@ public class CreditoServiceImpl implements CreditoService {
     private final ClienteIneRepository clienteIneRepository;
     private final CajaRepository cajaRepository;
     private final MovimientoCajaRepository movimientoCajaRepository;
-    private final FondoCajaInicialRepository fondoCajaInicialRepository;
 
     @Override
     public List<CreditoResponse> listarCreditosPorCliente(Integer idCliente) {
@@ -369,20 +368,15 @@ public class CreditoServiceImpl implements CreditoService {
         if (caja.getEstado() != CajaEstado.ABIERTA) {
             throw new InvalidEntryException("La caja no está abierta");
         }
-        if (esEfectivo(abono.getTipoPago())) {
-            movimientoCajaRepository.save(MovimientoCaja.builder()
-                    .caja(caja).tipo(TipoMovimientoCaja.INGRESO).monto(abono.getMonto())
-                    .motivo("Abono a credito #" + abono.getCredito().getIdCredito())
-                    .usuario(usuario).fecha(LocalDateTime.now()).build());
-            caja.setSaldoActual(caja.getSaldoActual() + abono.getMonto());
-            cajaRepository.save(caja);
-        }
-        if (abono.getTipoPago() != null) fondoCajaInicialRepository
-                .findFirstByCajaIdCajaAndTipoPagoIdTipoPagoOrderByFechaAperturaDesc(caja.getIdCaja(), abono.getTipoPago().getIdTipoPago())
-                .ifPresent(f -> { f.setSaldoActual((f.getSaldoActual() != null ? f.getSaldoActual() : f.getMonto()) + abono.getMonto()); fondoCajaInicialRepository.save(f); });
-    }
-
-    private boolean esEfectivo(TipoPago tipoPago) {
-        return tipoPago == null || (tipoPago.getNombre() != null && tipoPago.getNombre().toUpperCase().contains("EFECTIVO"));
+        movimientoCajaRepository.save(MovimientoCaja.builder()
+                .caja(caja)
+                .tipo(TipoMovimientoCaja.INGRESO)
+                .monto(abono.getMonto())
+                .motivo("Abono a credito #" + abono.getCredito().getIdCredito())
+                .usuario(usuario)
+                .fecha(LocalDateTime.now())
+                .build());
+        caja.setSaldoActual(caja.getSaldoActual() + abono.getMonto());
+        cajaRepository.save(caja);
     }
 }

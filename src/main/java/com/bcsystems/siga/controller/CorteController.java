@@ -10,9 +10,6 @@ import com.bcsystems.siga.repository.AbonoPagoRepository;
 import com.bcsystems.siga.repository.AbonoRepository;
 import com.bcsystems.siga.repository.CorteCajaRepository;
 import com.bcsystems.siga.repository.CorteDetallePagoRepository;
-import com.bcsystems.siga.repository.RecepcionDetalleRepository;
-import com.bcsystems.siga.repository.FondoCajaInicialRepository;
-import com.bcsystems.siga.dto.FondoInicialCajaResponse;
 import com.bcsystems.siga.service.CajaService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -34,23 +31,17 @@ public class CorteController {
     private final AbonoRepository abonoRepository;
     private final AbonoPagoRepository abonoPagoRepository;
     private final CajaService cajaService;
-    private final RecepcionDetalleRepository recepcionDetalleRepository;
-    private final FondoCajaInicialRepository fondoCajaInicialRepository;
 
     public CorteController(CorteCajaRepository corteCajaRepository,
                            CorteDetallePagoRepository corteDetallePagoRepository,
                            AbonoRepository abonoRepository,
                            AbonoPagoRepository abonoPagoRepository,
-                           CajaService cajaService,
-                           RecepcionDetalleRepository recepcionDetalleRepository,
-                           FondoCajaInicialRepository fondoCajaInicialRepository) {
+                           CajaService cajaService) {
         this.corteCajaRepository = corteCajaRepository;
         this.corteDetallePagoRepository = corteDetallePagoRepository;
         this.abonoRepository = abonoRepository;
         this.abonoPagoRepository = abonoPagoRepository;
         this.cajaService = cajaService;
-        this.recepcionDetalleRepository = recepcionDetalleRepository;
-        this.fondoCajaInicialRepository = fondoCajaInicialRepository;
     }
 
     @GetMapping
@@ -129,17 +120,12 @@ public class CorteController {
                 c.getIdCorte(), c.getCaja().getIdCaja(), c.getCaja().getNombre(),
                 c.getCaja().getSucursal().getIdSucursal(), c.getCaja().getSucursal().getNombre(),
                 c.getSaldoInicial(), c.getTotalVentas(),
-                recepcionDetalleRepository.sumarComprasPorCajaYFecha(
-                        c.getCaja().getIdCaja(), c.getFechaApertura(), c.getFechaCierre()),
                 c.getTotalVentasContado(), c.getTotalVentasCredito(),
                 c.getTotalIngresos(), c.getTotalEgresos(), 0.0,
                 c.getTotalAbonos() != null ? c.getTotalAbonos() : 0.0,
                 c.getSaldoFinalContado(), null,
                 c.getFechaApertura(), c.getFechaCierre(),
                 c.getUsuario().getUsuario(), detallePagos,
-                fondoCajaInicialRepository.findByCajaIdCajaAndFechaAperturaBetween(
-                                c.getCaja().getIdCaja(), c.getFechaApertura().minusSeconds(2), c.getFechaCierre().plusSeconds(2)).stream()
-                        .map(f -> new FondoInicialCajaResponse(f.getTipoPago().getIdTipoPago(), f.getTipoPago().getNombre(), f.getMonto(), f.getSaldoActual())).toList(),
                 java.util.List.of(),
                 totalReal > 0 ? totalReal : null,
                 totalReal > 0 ? diferencia : null,

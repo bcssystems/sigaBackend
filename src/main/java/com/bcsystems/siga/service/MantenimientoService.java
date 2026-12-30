@@ -1,1 +1,0 @@
-package com.bcsystems.siga.service; import com.bcsystems.siga.dto.*; import java.util.List; public interface MantenimientoService{List<MantenimientoResponse> listar();MantenimientoResponse obtener(Integer id);MantenimientoResponse crear(MantenimientoRequest r);MantenimientoResponse actualizar(Integer id,MantenimientoRequest r);void eliminar(Integer id);}

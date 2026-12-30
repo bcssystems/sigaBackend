@@ -43,15 +43,6 @@ public class MovimientoStock {
     @Column(nullable = false, precision = 19, scale = 2)
     private java.math.BigDecimal stockNuevo;
 
-    @Column(precision = 19, scale = 2)
-    private java.math.BigDecimal pesoEsperado;
-
-    @Column(precision = 19, scale = 2)
-    private java.math.BigDecimal pesoReal;
-
-    @Column(precision = 19, scale = 2)
-    private java.math.BigDecimal mermaPeso;
-
     @Column(length = 50)
     private String referencia;
 

@@ -14,7 +14,6 @@ public interface ProductoService {
     void reactivar(Integer id);
     ProductoResponse actualizarStockSucursal(Integer idProducto, Integer idSucursal, java.math.BigDecimal nuevoStock);
     ProductoResponse registrarMovimientoStock(Integer idProducto, MovimientoStockRequest request);
-    ProductoResponse convertirInventario(ConversionInventarioRequest request);
     ProductoResponse transferirStock(Integer idProducto, TransferenciaRequest request);
     ProductoStats obtenerStats();
     java.util.List<java.util.Map<String, Object>> costoPorSucursal();

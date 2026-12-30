@@ -40,8 +40,7 @@ public class CatalogoServiceImpl implements CatalogoService {
     @Transactional(readOnly = true)
     public List<CatalogoCategoriaResponse> listarCategorias() {
         return categoriaRepository.findAllActivas().stream()
-                .map(c -> new CatalogoCategoriaResponse(c.getIdCategoria(), c.getNombre(), c.getDescripcion(),
-                        c.getPrecioCompra(), c.getPrecioVenta(), c.getPrecioEmbarque()))
+                .map(c -> new CatalogoCategoriaResponse(c.getIdCategoria(), c.getNombre(), c.getDescripcion()))
                 .toList();
     }
 

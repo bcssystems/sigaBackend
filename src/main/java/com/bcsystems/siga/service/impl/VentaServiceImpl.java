@@ -43,7 +43,6 @@ public class VentaServiceImpl implements VentaService {
     private final MovimientoStockRepository movimientoStockRepository;
     private final ClienteIneRepository clienteIneRepository;
     private final FinanzasService finanzasService;
-    private final FondoCajaInicialRepository fondoCajaInicialRepository;
 
     @Override
     @Transactional
@@ -193,7 +192,6 @@ public class VentaServiceImpl implements VentaService {
                     + ") es menor al total de la venta ($" + String.format("%.2f", request.total()) + ")");
         }
 
-        double efectivoPagado = 0.0;
         if (request.pagos() != null && !request.pagos().isEmpty()) {
             for (VentaPagoRequest pagoReq : request.pagos()) {
                 TipoPago tipoPago = tipoPagoRepository.findById(pagoReq.idTipoPago())
@@ -205,8 +203,6 @@ public class VentaServiceImpl implements VentaService {
                         .referencia(pagoReq.referencia())
                         .build();
                 ventaPagoRepository.save(pago);
-                actualizarFondoPorPago(caja, tipoPago, pagoReq.monto());
-                if (esEfectivo(tipoPago)) efectivoPagado += pagoReq.monto();
             }
         }
 
@@ -260,12 +256,12 @@ public class VentaServiceImpl implements VentaService {
             cliente.setSaldoActual((cliente.getSaldoActual() != null ? cliente.getSaldoActual() : 0) + montoOriginal);
             clienteRepository.save(cliente);
             if (!enviandoPedido && sumaPagos > 0) {
-                caja.setSaldoActual(caja.getSaldoActual() + efectivoPagado);
+                caja.setSaldoActual(caja.getSaldoActual() + sumaPagos);
                 cajaRepository.save(caja);
             }
         } else {
             if (!enviandoPedido) {
-                caja.setSaldoActual(caja.getSaldoActual() + (request.pagos() != null && !request.pagos().isEmpty() ? efectivoPagado : request.total()));
+                caja.setSaldoActual(caja.getSaldoActual() + request.total());
                 cajaRepository.save(caja);
             }
         }
@@ -433,10 +429,8 @@ public class VentaServiceImpl implements VentaService {
             boolean tienePagos = !ventaPagoRepository.findByVentaIdVenta(id).isEmpty();
             if (tienePagos) {
                 Caja caja = venta.getCaja();
-                caja.setSaldoActual(caja.getSaldoActual() - ventaPagoRepository.findByVentaIdVenta(id).stream()
-                        .filter(p -> esEfectivo(p.getTipoPago())).mapToDouble(VentaPago::getMonto).sum());
+                caja.setSaldoActual(caja.getSaldoActual() - venta.getTotal());
                 cajaRepository.save(caja);
-                ventaPagoRepository.findByVentaIdVenta(id).forEach(p -> actualizarFondoPorPago(caja, p.getTipoPago(), -p.getMonto()));
             }
         } else if (venta.getTipoVenta() == TipoVenta.CREDITO) {
             creditoRepository.findByVentaIdVenta(id).ifPresent(credito -> {
@@ -451,12 +445,10 @@ public class VentaServiceImpl implements VentaService {
             });
             double pagosRecibidos = ventaPagoRepository.findByVentaIdVenta(id).stream()
                     .mapToDouble(VentaPago::getMonto).sum();
-            if (pagosRecibidos > 0) {
+        if (pagosRecibidos > 0) {
                 Caja caja = venta.getCaja();
-                caja.setSaldoActual(caja.getSaldoActual() - ventaPagoRepository.findByVentaIdVenta(id).stream()
-                        .filter(p -> esEfectivo(p.getTipoPago())).mapToDouble(VentaPago::getMonto).sum());
+                caja.setSaldoActual(caja.getSaldoActual() - pagosRecibidos);
                 cajaRepository.save(caja);
-                ventaPagoRepository.findByVentaIdVenta(id).forEach(p -> actualizarFondoPorPago(caja, p.getTipoPago(), -p.getMonto()));
             }
         }
 
@@ -720,7 +712,6 @@ public class VentaServiceImpl implements VentaService {
             throw new InvalidEntryException("La suma de los pagos ($" + String.format("%.2f", sumaPagos)
                     + ") es menor al total de la venta ($" + String.format("%.2f", venta.getTotal()) + ")");
         }
-        double efectivoPagado = 0.0;
         for (VentaPagoRequest pagoReq : pagos) {
             TipoPago tipoPago = tipoPagoRepository.findById(pagoReq.idTipoPago())
                     .orElseThrow(() -> new NotFoundException("Tipo de pago no encontrado"));
@@ -731,15 +722,13 @@ public class VentaServiceImpl implements VentaService {
                     .referencia(pagoReq.referencia())
                     .build();
             ventaPagoRepository.save(pago);
-            actualizarFondoPorPago(venta.getCaja(), tipoPago, pagoReq.monto());
-            if (esEfectivo(tipoPago)) efectivoPagado += pagoReq.monto();
         }
         venta.setEstado(EstadoVenta.COMPLETADA);
         ventaRepository.save(venta);
 
         Persona usuario = obtenerPersonaActual();
         Caja caja = venta.getCaja();
-        caja.setSaldoActual(caja.getSaldoActual() + efectivoPagado);
+        caja.setSaldoActual(caja.getSaldoActual() + venta.getTotal());
         cajaRepository.save(caja);
 
         auditoriaService.registrar("Venta", id, AccionAuditoria.ACTUALIZACION.name(),
@@ -800,20 +789,6 @@ public class VentaServiceImpl implements VentaService {
 
     private void validarCantidadProducto(Producto producto, java.math.BigDecimal cantidad) {
         // Las cantidades de todos los productos admiten valores decimales.
-    }
-
-    private void actualizarFondoPorPago(Caja caja, TipoPago tipoPago, double variacion) {
-        fondoCajaInicialRepository.findFirstByCajaIdCajaAndTipoPagoIdTipoPagoOrderByFechaAperturaDesc(
-                caja.getIdCaja(), tipoPago.getIdTipoPago()).ifPresent(fondo -> {
-            double saldo = fondo.getSaldoActual() != null ? fondo.getSaldoActual() : fondo.getMonto();
-            fondo.setSaldoActual(saldo + variacion);
-            fondoCajaInicialRepository.save(fondo);
-        });
-    }
-
-    private boolean esEfectivo(TipoPago tipoPago) {
-        return tipoPago != null && tipoPago.getNombre() != null
-                && tipoPago.getNombre().toUpperCase().contains("EFECTIVO");
     }
 
     private Persona obtenerPersonaActual() {

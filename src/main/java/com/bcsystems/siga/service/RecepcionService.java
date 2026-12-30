@@ -11,12 +11,6 @@ public interface RecepcionService {
     List<RecepcionResponse> listarTodos();
     RecepcionResponse obtenerPorId(Integer id);
     RecepcionResponse crear(RecepcionRequest request);
-    RecepcionResponse guardarEnEspera(RecepcionRequest request);
-    RecepcionResponse actualizarEspera(Integer id, RecepcionRequest request);
-    RecepcionResponse reanudarEspera(Integer id);
-    RecepcionResponse finalizarEspera(Integer id);
-    void cancelarEspera(Integer id);
-    List<RecepcionResponse> listarEsperasPorCaja(Integer idCaja);
     void eliminar(Integer id);
     Map<String, Object> stats();
 }

@@ -38,18 +38,6 @@ public class Recepcion {
     @JoinColumn(name = "id_usuario", nullable = false)
     private Persona usuario;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "id_caja")
-    private Caja caja;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "id_tipo_pago")
-    private TipoPago tipoPago;
-
-    @Builder.Default
-    @Column(nullable = false, length = 20)
-    private String estado = "COMPLETADA";
-
     @Column(nullable = false, precision = 19, scale = 2)
     private java.math.BigDecimal totalMetros;
 

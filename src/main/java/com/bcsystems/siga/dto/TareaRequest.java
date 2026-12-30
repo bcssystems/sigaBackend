@@ -1,1 +1,0 @@
-package com.bcsystems.siga.dto; import com.bcsystems.siga.domain.en.EstadoTarea; import jakarta.validation.constraints.*; import java.time.LocalDate; public record TareaRequest(@NotBlank String titulo,String descripcion,LocalDate fechaInicio,LocalDate fechaLimite,Integer idAsignado,String prioridad,EstadoTarea estado,String notas){}

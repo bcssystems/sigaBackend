@@ -1,3 +1,0 @@
-package com.bcsystems.siga.service;
-import com.bcsystems.siga.domain.en.EstadoRecoleccion; import com.bcsystems.siga.dto.*; import org.springframework.data.domain.*;
-public interface RecoleccionService { Page<RecoleccionResponse> listar(EstadoRecoleccion estado,Pageable pageable); RecoleccionResponse obtener(Integer id); RecoleccionResponse crear(RecoleccionRequest r); RecoleccionResponse actualizar(Integer id,RecoleccionRequest r); RecoleccionResponse cambiarEstado(Integer id,EstadoRecoleccion estado); RecoleccionResponse completar(Integer id,RecoleccionCompletarRequest r); void eliminar(Integer id); }

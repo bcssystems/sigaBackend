@@ -11,8 +11,7 @@ public record ProductoRequest(
     String descripcion,
     Double precioBase,
     Double costoPromedio,
-    Integer idCategoria,
-    Integer idMaterial,
+    @NotNull Integer idCategoria,
     String unidadMedida,
     Boolean activo,
     List<InventarioSucursalRequest> inventarios

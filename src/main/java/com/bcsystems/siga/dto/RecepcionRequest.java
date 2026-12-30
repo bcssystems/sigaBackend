@@ -7,9 +7,8 @@ import java.util.List;
 
 public record RecepcionRequest(
         @NotNull Integer idSucursal,
-        Integer idCaja,
         Integer idProveedor,
-        Integer idTipoPago,
+        @NotNull Integer idTipoPago,
         String nota,
         @NotEmpty List<RecepcionDetalleRequest> detalles
 ) {}

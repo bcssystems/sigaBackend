@@ -192,9 +192,9 @@ public class DataSeedRunner implements CommandLineRunner {
     }
 
     private void seedAdminInicial() {
+        if (personaRepository.count() > 0) return;
         if (seedAdminUsername.isBlank() || seedAdminPassword.isBlank()) return;
         if (!rolRepository.existsByNombreIgnoreCase("ADMINISTRADOR")) return;
-        if (personaRepository.existsByUsuarioIgnoreCase(seedAdminUsername)) return;
 
         Rol admin = rolRepository.findByNombreIgnoreCase("ADMINISTRADOR").orElse(null);
         if (admin == null) return;
@@ -260,17 +260,9 @@ public class DataSeedRunner implements CommandLineRunner {
                 new String[]{"RECEPCIONES_CREAR", "Crear Recepciones"},
                 new String[]{"RECEPCIONES_ELIMINAR", "Eliminar Recepciones"}
         ));
-         map.put("MOVIMIENTOS_INVENTARIO", List.<String[]>of(
-                 new String[]{"MOVIMIENTOS_INVENTARIO_VER", "Ver Movimientos de Inventario"}
-         ));
-         map.put("EMBARQUES", List.of(
-                 new String[]{"EMBARQUES_VER", "Ver Embarques"},
-                 new String[]{"EMBARQUES_CREAR", "Crear Embarques"},
-                 new String[]{"EMBARQUES_EDITAR", "Editar Embarques"},
-                 new String[]{"EMBARQUES_SALIDA", "Confirmar Salida de Embarques"},
-                 new String[]{"EMBARQUES_RECEPCION", "Registrar Recepción de Embarques"},
-                 new String[]{"EMBARQUES_CANCELAR", "Cancelar Embarques"}
-         ));
+        map.put("MOVIMIENTOS_INVENTARIO", List.<String[]>of(
+                new String[]{"MOVIMIENTOS_INVENTARIO_VER", "Ver Movimientos de Inventario"}
+        ));
         map.put("CLIENTES", List.of(
                 new String[]{"CLIENTES_VER", "Ver Clientes"},
                 new String[]{"CLIENTES_CREAR", "Crear Clientes"},
@@ -317,43 +309,12 @@ public class DataSeedRunner implements CommandLineRunner {
         map.put("KARDEX", List.<String[]>of(
                 new String[]{"KARDEX_VER", "Ver Kardex"}
         ));
-         map.put("PERSONAS", List.of(
+        map.put("PERSONAS", List.of(
                 new String[]{"PERSONAS_VER", "Ver Usuarios"},
                 new String[]{"PERSONAS_CREAR", "Crear Usuarios"},
                 new String[]{"PERSONAS_EDITAR", "Editar Usuarios"},
                 new String[]{"PERSONAS_ELIMINAR", "Eliminar Usuarios"}
-         ));
-         map.put("VEHICULOS", List.of(
-                 new String[]{"VEHICULOS_VER", "Ver Vehículos"},
-                 new String[]{"VEHICULOS_CREAR", "Crear Vehículos"},
-                 new String[]{"VEHICULOS_EDITAR", "Editar Vehículos"},
-                 new String[]{"VEHICULOS_ELIMINAR", "Desactivar Vehículos"}
-         ));
-         map.put("RECOLECCIONES", List.of(
-                 new String[]{"RECOLECCIONES_VER", "Ver Recolecciones"},
-                 new String[]{"RECOLECCIONES_CREAR", "Crear Recolecciones"},
-                 new String[]{"RECOLECCIONES_EDITAR", "Editar Recolecciones"},
-                 new String[]{"RECOLECCIONES_COMPLETAR", "Completar Recolecciones"},
-                 new String[]{"RECOLECCIONES_CANCELAR", "Cancelar Recolecciones"}
-         ));
-         map.put("MANTENIMIENTOS", List.of(
-                 new String[]{"MANTENIMIENTOS_VER", "Ver Mantenimientos"},
-                 new String[]{"MANTENIMIENTOS_CREAR", "Crear Mantenimientos"},
-                 new String[]{"MANTENIMIENTOS_EDITAR", "Editar Mantenimientos"},
-                 new String[]{"MANTENIMIENTOS_ELIMINAR", "Eliminar Mantenimientos"}
-         ));
-         map.put("TAREAS", List.of(
-                 new String[]{"TAREAS_VER", "Ver Tareas"},
-                 new String[]{"TAREAS_CREAR", "Crear Tareas"},
-                 new String[]{"TAREAS_EDITAR", "Editar Tareas"},
-                 new String[]{"TAREAS_ELIMINAR", "Eliminar Tareas"}
-         ));
-         map.put("CALENDARIO", List.of(
-                 new String[]{"CALENDARIO_VER", "Ver Calendario"},
-                 new String[]{"CALENDARIO_CREAR", "Crear Eventos"},
-                 new String[]{"CALENDARIO_EDITAR", "Editar Eventos"},
-                 new String[]{"CALENDARIO_ELIMINAR", "Eliminar Eventos"}
-         ));
+        ));
         map.put("CAJAS", List.of(
                 new String[]{"CAJAS_VER", "Ver Cajas"},
                 new String[]{"CAJAS_CREAR", "Crear Cajas"},

@@ -1,1 +1,0 @@
-package com.bcsystems.siga.dto; import jakarta.validation.constraints.*; import java.math.BigDecimal; public record UnidadMantenimientoRequest(@NotBlank String nombre,@NotBlank String tipo,String marca,String modelo,String placas,String numeroEconomico,BigDecimal kilometraje,BigDecimal horometro,String estado,Boolean activo,String observaciones){}

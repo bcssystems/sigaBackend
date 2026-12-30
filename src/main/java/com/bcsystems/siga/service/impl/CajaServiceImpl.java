@@ -8,7 +8,6 @@ import com.bcsystems.siga.exception.NotFoundException;
 import com.bcsystems.siga.repository.*;
 import com.bcsystems.siga.service.AuditoriaService;
 import com.bcsystems.siga.service.CajaService;
-import com.bcsystems.siga.service.ConfiguracionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -16,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -36,10 +34,6 @@ public class CajaServiceImpl implements CajaService {
     private final GastoRepository gastoRepository;
     private final AbonoRepository abonoRepository;
     private final AbonoPagoRepository abonoPagoRepository;
-    private final ConfiguracionService configuracionService;
-    private final RecepcionDetalleRepository recepcionDetalleRepository;
-    private final FondoCajaInicialRepository fondoCajaInicialRepository;
-    private final RecepcionRepository recepcionRepository;
 
     @Override
     public List<CajaResponse> listar() {
@@ -56,12 +50,6 @@ public class CajaServiceImpl implements CajaService {
     @Override
     public CajaResponse obtenerPorId(Integer id) {
         return toResponse(buscarOExcepcion(id));
-    }
-
-    @Override
-    public double obtenerSaldoInicialSugerido(Integer id) {
-        buscarOExcepcion(id);
-        return configuracionService.getValorDouble("fondoCajas", 0.0);
     }
 
     @Override
@@ -128,28 +116,11 @@ public class CajaServiceImpl implements CajaService {
         if (request.saldoInicial() < 0) {
             throw new InvalidEntryException("El saldo inicial no puede ser negativo");
         }
-        LocalDateTime fechaApertura = LocalDateTime.now();
         caja.setEstado(CajaEstado.ABIERTA);
         caja.setSaldoActual(request.saldoInicial());
-        caja.setFechaApertura(fechaApertura);
+        caja.setFechaApertura(LocalDateTime.now());
         caja.setFechaCierre(null);
         caja = cajaRepository.save(caja);
-
-        List<FondoInicialCajaRequest> fondos = request.fondos() == null ? List.of() : request.fondos();
-        if (fondos.isEmpty()) {
-            TipoPago efectivo = tipoPagoRepository.findByActivoTrueOrderByNombreAsc().stream()
-                    .filter(t -> t.getNombre() != null && t.getNombre().toUpperCase().contains("EFECTIVO"))
-                    .findFirst().orElse(null);
-            if (efectivo != null) fondos = List.of(new FondoInicialCajaRequest(efectivo.getIdTipoPago(), request.saldoInicial()));
-        }
-        for (FondoInicialCajaRequest fondo : fondos) {
-            if (fondo == null || fondo.idTipoPago() == null || fondo.monto() == null || fondo.monto() < 0)
-                throw new InvalidEntryException("Los fondos iniciales deben tener método y monto válido");
-            TipoPago tipoPago = tipoPagoRepository.findById(fondo.idTipoPago())
-                    .orElseThrow(() -> new NotFoundException("Tipo de pago no encontrado"));
-            fondoCajaInicialRepository.save(FondoCajaInicial.builder().caja(caja).tipoPago(tipoPago)
-                    .monto(fondo.monto()).saldoActual(fondo.monto()).fechaApertura(fechaApertura).build());
-        }
 
         String usuario = obtenerUsuarioActual();
         auditoriaService.registrar("Caja", id, AccionAuditoria.CREACION.name(),
@@ -165,8 +136,19 @@ public class CajaServiceImpl implements CajaService {
         if (caja.getEstado() == CajaEstado.CERRADA) {
             throw new InvalidEntryException("La caja ya está cerrada");
         }
-        realizarCorte(id);
-        return toResponse(buscarOExcepcion(id));
+        if (caja.getTipo() == TipoCaja.CHICA) {
+            realizarCorte(id);
+            return toResponse(buscarOExcepcion(id));
+        }
+        caja.setEstado(CajaEstado.CERRADA);
+        caja.setFechaCierre(LocalDateTime.now());
+        caja = cajaRepository.save(caja);
+
+        String usuario = obtenerUsuarioActual();
+        auditoriaService.registrar("Caja", id, AccionAuditoria.ACTUALIZACION.name(),
+                usuario, "Caja cerrada");
+
+        return toResponse(caja);
     }
 
     @Override
@@ -186,7 +168,6 @@ public class CajaServiceImpl implements CajaService {
         movimientoCajaRepository.save(mov);
 
         caja.setSaldoActual(caja.getSaldoActual() + request.monto());
-        actualizarFondoEfectivo(caja, request.monto());
         caja = cajaRepository.save(caja);
 
         return toResponse(caja);
@@ -213,7 +194,6 @@ public class CajaServiceImpl implements CajaService {
         movimientoCajaRepository.save(mov);
 
         caja.setSaldoActual(caja.getSaldoActual() - request.monto());
-        actualizarFondoEfectivo(caja, -request.monto());
         caja = cajaRepository.save(caja);
 
         return toResponse(caja);
@@ -243,8 +223,6 @@ public class CajaServiceImpl implements CajaService {
         double totalVentas = ventas.stream()
                 .filter(v -> v.getEstado() == EstadoVenta.COMPLETADA)
                 .mapToDouble(Venta::getTotal).sum();
-        double totalCompras = Optional.ofNullable(recepcionDetalleRepository
-                .sumarComprasPorCajaYFecha(id, apertura, ahora)).orElse(0.0);
         double totalContado = ventas.stream()
                 .filter(v -> v.getEstado() == EstadoVenta.COMPLETADA && v.getTipoVenta() == TipoVenta.CONTADO)
                 .mapToDouble(Venta::getTotal).sum();
@@ -263,23 +241,13 @@ public class CajaServiceImpl implements CajaService {
         double totalGastos = gastosPeriodo.stream()
                 .mapToDouble(Gasto::getMonto).sum();
 
+        double saldoInicial = caja.getSaldoActual() - totalIngresos + totalEgresos + totalGastos - totalContado;
+        double saldoEsperado = saldoInicial + totalVentas + totalIngresos - totalEgresos - totalGastos;
+
         List<VentaPago> pagosEnRango = ventaPagoRepository.findByCajaAndFechaRange(id, apertura, ahora);
         List<Abono> abonosEnRango = abonoRepository
                 .findByCajaIdCajaAndFechaBetweenOrderByFechaDesc(id, apertura, ahora);
         double totalAbonos = abonosEnRango.stream().mapToDouble(Abono::getMonto).sum();
-        double ventasEfectivo = pagosEnRango.stream().filter(p -> esEfectivo(p.getTipoPago()))
-                .mapToDouble(VentaPago::getMonto).sum();
-        double abonosEfectivo = 0.0;
-        for (Abono abono : abonosEnRango) {
-            List<AbonoPago> pagosAbono = abonoPagoRepository.findByAbonoIdAbono(abono.getIdAbono());
-            if (!pagosAbono.isEmpty()) abonosEfectivo += pagosAbono.stream()
-                    .filter(p -> esEfectivo(p.getTipoPago())).mapToDouble(AbonoPago::getMonto).sum();
-            else if (esEfectivo(abono.getTipoPago())) abonosEfectivo += abono.getMonto();
-        }
-        double saldoInicial = caja.getSaldoActual() - totalIngresos + totalEgresos + totalGastos - ventasEfectivo - abonosEfectivo;
-        double saldoEsperado = saldoInicial + ventasEfectivo + abonosEfectivo + totalIngresos - totalEgresos - totalGastos;
-        List<Recepcion> comprasEnRango = recepcionRepository
-                .findByCajaIdCajaAndFechaRecepcionBetweenAndEstadoOrderByFechaRecepcionDesc(id, apertura, ahora, "COMPLETADA");
 
         java.util.Map<Integer, TipoPago> tipoPorId = pagosEnRango.stream()
                 .map(VentaPago::getTipoPago)
@@ -305,24 +273,12 @@ public class CajaServiceImpl implements CajaService {
                 tipoPorId.putIfAbsent(idTipo, a.getTipoPago());
             }
         }
-        for (Recepcion compra : comprasEnRango) {
-            if (compra.getTipoPago() == null) continue;
-            double monto = recepcionDetalleRepository.findByRecepcionIdRecepcion(compra.getIdRecepcion()).stream()
-                    .mapToDouble(d -> d.getSubtotal() != null ? d.getSubtotal() : 0.0).sum();
-            Integer idTipo = compra.getTipoPago().getIdTipoPago();
-            montosPorTipo.merge(idTipo, -monto, Double::sum);
-            tipoPorId.putIfAbsent(idTipo, compra.getTipoPago());
-        }
-        List<FondoInicialCajaResponse> fondosIniciales = obtenerFondosIniciales(id, apertura, ahora);
-        for (FondoInicialCajaResponse fondo : fondosIniciales) {
-            montosPorTipo.merge(fondo.idTipoPago(), fondo.monto(), Double::sum);
-            tipoPagoRepository.findById(fondo.idTipoPago()).ifPresent(tp -> tipoPorId.putIfAbsent(fondo.idTipoPago(), tp));
-        }
 
         List<CorteDetallePagoDto> detallePagos = montosPorTipo.entrySet().stream()
                 .map(e -> new CorteDetallePagoDto(
                         e.getKey(), tipoPorId.get(e.getKey()).getNombre(), e.getValue(), null))
                 .toList();
+
         double totalReal = 0.0;
         double diferencia = 0.0;
 
@@ -352,10 +308,10 @@ public class CajaServiceImpl implements CajaService {
         return new CorteResponse(null, id, caja.getNombre(),
                 caja.getSucursal().getIdSucursal(), caja.getSucursal().getNombre(),
                 saldoInicial,
-                totalVentas, totalCompras, totalContado, totalCredito,
+                totalVentas, totalContado, totalCredito,
                 totalIngresos, totalEgresos, totalGastos, totalAbonos, caja.getSaldoActual(),
                 saldoEsperado,
-                apertura, ahora, obtenerUsuarioActual(), detallePagos, fondosIniciales,
+                apertura, ahora, obtenerUsuarioActual(), detallePagos,
                 gastosPeriodo.stream().map(this::toGastoResponse).toList(),
                 totalReal, diferencia, abonosList);
     }
@@ -412,13 +368,13 @@ public class CajaServiceImpl implements CajaService {
         return new CorteResponse(
                 corte.getIdCorte(), id, caja.getNombre(),
                 caja.getSucursal().getIdSucursal(), caja.getSucursal().getNombre(),
-                 preview.saldoInicial(), preview.totalVentas(), preview.totalCompras(),
-                 preview.totalVentasContado(), preview.totalVentasCredito(),
+                preview.saldoInicial(), preview.totalVentas(),
+                preview.totalVentasContado(), preview.totalVentasCredito(),
                 preview.totalIngresos(), preview.totalEgresos(), preview.totalGastos(),
                 preview.totalAbonos(),
                 preview.saldoFinalContado(), preview.saldoEsperado(),
-                 preview.fechaApertura(),
-                 corte.getFechaCierre(), usuario, preview.detallePagos(), preview.fondosIniciales(),
+                preview.fechaApertura(),
+                corte.getFechaCierre(), usuario, preview.detallePagos(),
                 preview.gastos(),
                 preview.totalReal(), preview.diferencia(),
                 preview.abonos());
@@ -476,43 +432,17 @@ public class CajaServiceImpl implements CajaService {
         return new CorteResponse(
                 corte.getIdCorte(), corte.getCaja().getIdCaja(), corte.getCaja().getNombre(),
                 corte.getCaja().getSucursal().getIdSucursal(), corte.getCaja().getSucursal().getNombre(),
-                 corte.getSaldoInicial(), corte.getTotalVentas(),
-                 Optional.ofNullable(recepcionDetalleRepository.sumarComprasPorCajaYFecha(
-                         corte.getCaja().getIdCaja(), corte.getFechaApertura(), corte.getFechaCierre())).orElse(0.0),
-                 corte.getTotalVentasContado(), corte.getTotalVentasCredito(),
+                corte.getSaldoInicial(), corte.getTotalVentas(),
+                corte.getTotalVentasContado(), corte.getTotalVentasCredito(),
                 corte.getTotalIngresos(), corte.getTotalEgresos(), 0.0,
                 corte.getTotalAbonos() != null ? corte.getTotalAbonos() : 0.0,
                 corte.getSaldoFinalContado(), null,
-                 corte.getFechaApertura(), corte.getFechaCierre(),
-                 corte.getUsuario().getUsuario(), detallePagos,
-                 obtenerFondosIniciales(corte.getCaja().getIdCaja(), corte.getFechaApertura(), corte.getFechaCierre()),
+                corte.getFechaApertura(), corte.getFechaCierre(),
+                corte.getUsuario().getUsuario(), detallePagos,
                 java.util.List.of(),
                 totalReal > 0 ? totalReal : null,
                 totalReal > 0 ? diferencia : null,
                 abonosList);
-    }
-
-    private List<FondoInicialCajaResponse> obtenerFondosIniciales(Integer idCaja, LocalDateTime inicio, LocalDateTime fin) {
-        if (inicio == null || fin == null) return List.of();
-        return fondoCajaInicialRepository.findByCajaIdCajaAndFechaAperturaBetween(
-                        idCaja, inicio.minusSeconds(2), fin.plusSeconds(2)).stream()
-                .map(f -> new FondoInicialCajaResponse(f.getTipoPago().getIdTipoPago(), f.getTipoPago().getNombre(), f.getMonto(), f.getSaldoActual()))
-                .toList();
-    }
-
-    private boolean esEfectivo(TipoPago tipoPago) {
-        return tipoPago != null && tipoPago.getNombre() != null
-                && tipoPago.getNombre().toUpperCase().contains("EFECTIVO");
-    }
-
-    private void actualizarFondoEfectivo(Caja caja, double variacion) {
-        tipoPagoRepository.findByActivoTrueOrderByNombreAsc().stream()
-                .filter(this::esEfectivo).findFirst()
-                .flatMap(tp -> fondoCajaInicialRepository.findFirstByCajaIdCajaAndTipoPagoIdTipoPagoOrderByFechaAperturaDesc(caja.getIdCaja(), tp.getIdTipoPago()))
-                .ifPresent(f -> {
-                    f.setSaldoActual((f.getSaldoActual() != null ? f.getSaldoActual() : f.getMonto()) + variacion);
-                    fondoCajaInicialRepository.save(f);
-                });
     }
 
     private AbonoCorteDto toAbonoCorteDto(Abono a) {

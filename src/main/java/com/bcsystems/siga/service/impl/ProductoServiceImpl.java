@@ -123,7 +123,7 @@ public class ProductoServiceImpl implements ProductoService {
                 .descripcion(request.descripcion())
                 .precioBase(request.precioBase())
                 .costoPromedio(request.costoPromedio())
-                .categoria(resolverCategoria(request.idMaterial() != null ? request.idMaterial() : request.idCategoria()))
+                .categoria(resolverCategoria(request.idCategoria()))
                 .unidadMedida(request.unidadMedida() != null ? request.unidadMedida() : "UNIDAD")
                 .stockActual(stockTotal)
                 .stockMinimo(minTotal)
@@ -199,7 +199,7 @@ public class ProductoServiceImpl implements ProductoService {
         producto.setDescripcion(request.descripcion());
         producto.setPrecioBase(request.precioBase());
         if (request.costoPromedio() != null) producto.setCostoPromedio(request.costoPromedio());
-        producto.setCategoria(resolverCategoria(request.idMaterial() != null ? request.idMaterial() : request.idCategoria()));
+        producto.setCategoria(resolverCategoria(request.idCategoria()));
         if (request.unidadMedida() != null) producto.setUnidadMedida(request.unidadMedida());
         if (request.activo() != null) producto.setActivo(request.activo());
 
@@ -240,61 +240,6 @@ public class ProductoServiceImpl implements ProductoService {
                 "Se actualiz\u00f3 el producto: " + producto.getNombre());
 
         return toResponse(producto);
-    }
-
-    @Transactional
-    @Override
-    public ProductoResponse convertirInventario(ConversionInventarioRequest request) {
-        Sucursal sucursal = sucursalRepository.findById(request.idSucursal()).orElseThrow(() -> new NotFoundException("Sucursal no encontrada"));
-        Producto origen = buscarOExcepcion(request.idProductoOrigen());
-        java.math.BigDecimal cantidadOrigen = request.cantidadOrigen();
-        InventarioSucursal invOrigen = inventarioSucursalRepository.findByProductoIdProductoAndSucursalIdSucursal(origen.getIdProducto(), sucursal.getIdSucursal())
-                .orElseThrow(() -> new InvalidEntryException("El producto origen no tiene inventario en la sucursal"));
-        java.math.BigDecimal stockOrigen = invOrigen.getStock() != null ? invOrigen.getStock() : java.math.BigDecimal.ZERO;
-        if (stockOrigen.compareTo(cantidadOrigen) < 0) throw new InvalidEntryException("Stock insuficiente del producto origen");
-        java.math.BigDecimal equivalente = java.math.BigDecimal.ZERO;
-        List<Producto> destinos = new ArrayList<>();
-        for (ConversionInventarioRequest.Destino item : request.destinos()) {
-            Producto destino = buscarOExcepcion(item.idProducto());
-            if (destino.getIdProducto().equals(origen.getIdProducto())) throw new InvalidEntryException("El destino debe ser diferente al origen");
-            String uOrigen = (origen.getUnidadMedida() == null ? "UNIDAD" : origen.getUnidadMedida()).toUpperCase();
-            String uDestino = (destino.getUnidadMedida() == null ? "UNIDAD" : destino.getUnidadMedida()).toUpperCase();
-            if (uOrigen.equals(uDestino) && item.factorConversion().compareTo(java.math.BigDecimal.ONE) != 0)
-                throw new InvalidEntryException("La conversión entre unidades iguales debe ser 1 a 1");
-            equivalente = equivalente.add(item.cantidad().multiply(item.factorConversion()));
-            destinos.add(destino);
-        }
-        if (equivalente.subtract(cantidadOrigen).abs().compareTo(new java.math.BigDecimal("0.0001")) > 0)
-            throw new InvalidEntryException("Las cantidades destino no equivalen a la cantidad origen");
-        java.math.BigDecimal stockGlobalOrigen = origen.getStockActual() != null ? origen.getStockActual() : java.math.BigDecimal.ZERO;
-        if (stockGlobalOrigen.compareTo(cantidadOrigen) < 0) throw new InvalidEntryException("El stock global del producto origen es insuficiente");
-        String usuario = obtenerUsuarioActual();
-        String referencia = request.referencia() != null && !request.referencia().isBlank() ? request.referencia() : "CONV-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-        String observacion = request.observacion() != null ? request.observacion() : "Conversión de inventario";
-        invOrigen.setStock(stockOrigen.subtract(cantidadOrigen).setScale(2, java.math.RoundingMode.HALF_UP));
-        inventarioSucursalRepository.save(invOrigen);
-        origen.setStockActual(stockGlobalOrigen.subtract(cantidadOrigen).setScale(2, java.math.RoundingMode.HALF_UP));
-        productoRepository.save(origen);
-        movimientoStockRepository.save(MovimientoStock.builder().producto(origen).sucursal(sucursal).tipoMovimiento(TipoMovimiento.CONVERSION).cantidad(cantidadOrigen).stockAnterior(stockOrigen).stockNuevo(invOrigen.getStock()).referencia(referencia).usuario(usuario).observacion(observacion + " | Salida por conversión").build());
-        auditoriaService.registrarMovimiento("PRODUCTO", origen.getIdProducto(), TipoMovimiento.CONVERSION.name(), usuario, "Salida por conversión de " + cantidadOrigen, referencia, cantidadOrigen, stockGlobalOrigen, origen.getStockActual());
-        for (int i = 0; i < request.destinos().size(); i++) {
-            ConversionInventarioRequest.Destino item = request.destinos().get(i);
-            Producto destino = destinos.get(i);
-            java.math.BigDecimal stockGlobalDestino = destino.getStockActual() != null ? destino.getStockActual() : java.math.BigDecimal.ZERO;
-            InventarioSucursal invDestino = inventarioSucursalRepository.findByProductoIdProductoAndSucursalIdSucursal(destino.getIdProducto(), sucursal.getIdSucursal()).orElse(InventarioSucursal.builder().producto(destino).sucursal(sucursal).stock(java.math.BigDecimal.ZERO).build());
-            java.math.BigDecimal stockDestino = invDestino.getStock() != null ? invDestino.getStock() : java.math.BigDecimal.ZERO;
-            invDestino.setStock(stockDestino.add(item.cantidad()).setScale(2, java.math.RoundingMode.HALF_UP));
-            inventarioSucursalRepository.save(invDestino);
-            destino.setStockActual(stockGlobalDestino.add(item.cantidad()).setScale(2, java.math.RoundingMode.HALF_UP));
-            productoRepository.save(destino);
-            java.math.BigDecimal pesoEsperado = item.cantidad().multiply(item.factorConversion());
-            java.math.BigDecimal pesoReal = item.pesoRealTotal();
-            java.math.BigDecimal merma = pesoReal == null ? null : pesoEsperado.subtract(pesoReal);
-            String detallePeso = pesoReal == null ? "" : " | Peso esperado: " + pesoEsperado + " kg; real: " + pesoReal + " kg; merma: " + merma + " kg";
-            movimientoStockRepository.save(MovimientoStock.builder().producto(destino).sucursal(sucursal).tipoMovimiento(TipoMovimiento.CONVERSION).cantidad(item.cantidad()).stockAnterior(stockDestino).stockNuevo(invDestino.getStock()).pesoEsperado(pesoEsperado).pesoReal(pesoReal).mermaPeso(merma).referencia(referencia).usuario(usuario).observacion(observacion + " | Entrada por conversión desde " + origen.getNombre() + detallePeso).build());
-            auditoriaService.registrarMovimiento("PRODUCTO", destino.getIdProducto(), TipoMovimiento.CONVERSION.name(), usuario, "Entrada por conversión de " + item.cantidad() + detallePeso, referencia, item.cantidad(), stockGlobalDestino, destino.getStockActual());
-        }
-        return toResponse(origen);
     }
 
     @Transactional
@@ -760,7 +705,7 @@ public class ProductoServiceImpl implements ProductoService {
         return new ProductoVentaResponse(
                 p.idProducto(), p.sku(), p.nombre(),
                 p.precioBase(), p.stockActual(), p.costoPromedio(),
-                p.activo(), p.unidadMedida(), p.precioCompraMaterial(), p.precioVentaMaterial(), p.precioEmbarqueMaterial(),
+                p.activo(), p.unidadMedida(),
                 inventario);
     }
 
@@ -788,11 +733,6 @@ public class ProductoServiceImpl implements ProductoService {
                 p.getCostoPromedio(),
                 p.getCategoria() != null ? p.getCategoria().getIdCategoria() : null,
                 p.getCategoria() != null ? p.getCategoria().getNombre() : null,
-                p.getCategoria() != null ? p.getCategoria().getIdCategoria() : null,
-                p.getCategoria() != null ? p.getCategoria().getNombre() : null,
-                p.getCategoria() != null ? p.getCategoria().getPrecioCompra() : null,
-                p.getCategoria() != null ? p.getCategoria().getPrecioVenta() : null,
-                p.getCategoria() != null ? p.getCategoria().getPrecioEmbarque() : null,
                 p.getUnidadMedida(),
                 p.getActivo(), p.getFechaCreacion(), p.getFechaActualizacion(),
                 inventario,

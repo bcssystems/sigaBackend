@@ -43,22 +43,20 @@ public class ProductoController {
     public ResponseEntity<Page<ProductoResponse>> listar(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Boolean activo,
-             @RequestParam(required = false) Integer idSucursal,
-             @RequestParam(required = false) Integer idCategoria,
-             @RequestParam(required = false) Integer idMaterial,
-             @PageableDefault(size = 10, sort = "idProducto", direction = Sort.Direction.DESC) Pageable pageable) {
-        return ResponseEntity.ok(productoService.listar(search, activo, idSucursal, idMaterial != null ? idMaterial : idCategoria, pageable));
+            @RequestParam(required = false) Integer idSucursal,
+            @RequestParam(required = false) Integer idCategoria,
+            @PageableDefault(size = 10, sort = "idProducto", direction = Sort.Direction.DESC) Pageable pageable) {
+        return ResponseEntity.ok(productoService.listar(search, activo, idSucursal, idCategoria, pageable));
     }
 
     @GetMapping("/para-venta")
     @PreAuthorize("hasAuthority('PRODUCTOS_VER')")
     public ResponseEntity<Page<ProductoVentaResponse>> listarParaVenta(
-             @RequestParam(required = false) String search,
-             @RequestParam(required = false) Integer idSucursal,
-             @RequestParam(required = false) Integer idCategoria,
-             @RequestParam(required = false) Integer idMaterial,
-             @PageableDefault(size = 50, sort = "sku", direction = Sort.Direction.ASC) Pageable pageable) {
-        return ResponseEntity.ok(productoService.listarParaVenta(search, idSucursal, idMaterial != null ? idMaterial : idCategoria, pageable));
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Integer idSucursal,
+            @RequestParam(required = false) Integer idCategoria,
+            @PageableDefault(size = 50, sort = "sku", direction = Sort.Direction.ASC) Pageable pageable) {
+        return ResponseEntity.ok(productoService.listarParaVenta(search, idSucursal, idCategoria, pageable));
     }
 
     @GetMapping("/{id}")
@@ -140,12 +138,6 @@ public class ProductoController {
     public ResponseEntity<ProductoResponse> registrarMovimiento(
             @PathVariable Integer idProducto, @Valid @RequestBody MovimientoStockRequest request) {
         return ResponseEntity.ok(productoService.registrarMovimientoStock(idProducto, request));
-    }
-
-    @PostMapping("/conversiones")
-    @PreAuthorize("hasAnyAuthority('PRODUCTOS_MOVIMIENTO','PRODUCTOS_EDITAR')")
-    public ResponseEntity<ProductoResponse> convertirInventario(@Valid @RequestBody ConversionInventarioRequest request) {
-        return ResponseEntity.ok(productoService.convertirInventario(request));
     }
 
     @PostMapping("/{idProducto}/transferir")

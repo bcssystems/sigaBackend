@@ -8,9 +8,6 @@ public record ProductoVentaProjection(
     java.math.BigDecimal stockActual,
     Double costoPromedio,
     Boolean activo,
-    String unidadMedida,
-    Double precioCompraMaterial,
-    Double precioVentaMaterial,
-    Double precioEmbarqueMaterial
+    String unidadMedida
 ) {
 }
